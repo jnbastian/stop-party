@@ -235,7 +235,7 @@
     <main class="tv-col" id="tv-center">
       <!-- Estado: Lobby -->
       <div id="tv-stage-lobby">
-        <h1 style="font-size: 2.2rem; color: var(--accent); margin-bottom: 6px;">🎉 Basta Party</h1>
+        <h1 style="font-size: 2.2rem; color: var(--accent); margin-bottom: 6px;">🎉 Basta Party <span style="font-size:0.9rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v5</span></h1>
         <p style="color:var(--muted); font-weight:600;">Escanea el código QR con tu celular para unirte:</p>
         <div id="qr-container"></div>
         <div>Sala: <span class="room-code" id="tv-room-code">----</span></div>
@@ -289,7 +289,7 @@
   <section id="mobile-view" class="hidden">
     <!-- Unirse -->
     <div class="m-card" id="m-stage-join">
-      <h2 style="color:var(--accent); margin-bottom:6px;">🎉 Basta Party</h2>
+      <h2 style="color:var(--accent); margin-bottom:6px;">🎉 Basta Party <span style="font-size:0.75rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v5</span></h2>
       <p style="color:var(--muted); font-size:0.9rem; margin-bottom:14px;">Sala <strong id="m-room-badge" style="color:var(--accent);">----</strong></p>
       <label style="font-size:0.85rem; color:var(--muted);">Tu nombre</label>
       <input type="text" id="m-name-input" class="m-input-join" placeholder="Ej. Sebastian" maxlength="16" autocomplete="given-name" />
@@ -324,6 +324,7 @@
       <div class="m-card" style="margin-top:12px;" id="m-form-container"></div>
 
       <button id="btn-basta" onclick="pressBasta()" disabled>¡BASTA!</button>
+      <button id="btn-finish-grace" class="btn btn-success hidden" style="width:100%; padding:16px; font-size:1.25rem; font-weight:900; border-radius:14px; margin-top:8px;" onclick="pressFinishGrace()">✅ Terminar y enviar</button>
       <p style="text-align:center; font-size:0.8rem; color:var(--muted); margin-top:6px;" id="m-basta-hint">
         Se habilita en unos segundos o al llenar todos los campos.
       </p>
@@ -469,10 +470,7 @@
 
   function areSimilar(n1, n2) {
     if (!n1 || !n2) return false;
-    if (n1 === n2) return true;
-    const maxLen = Math.max(n1.length, n2.length);
-    const dist = levenshtein(n1, n2);
-    return dist <= 1 || (maxLen >= 6 && dist <= 2);
+    return n1 === n2;
   }
 
   function logEvent(msg, type = '') {
@@ -976,10 +974,15 @@
     }
 
     connectMQTT(() => {
-      mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/host/#`, { qos: 0 }, () => {
-        // Solo pedir estado DESPUÉS de confirmar que la suscripción está activa
+      const sendJoinAndSync = () => {
         publish('player/join', { id: myPlayerId, name: myPlayerName, isReconnect });
         publish('player/sync', { id: myPlayerId, name: myPlayerName });
+      };
+      mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/host/#`, { qos: 1 }, () => {
+        sendJoinAndSync();
+        // Reintentos automáticos en los primeros segundos para evitar recargar el celular
+        setTimeout(sendJoinAndSync, 1200);
+        setTimeout(sendJoinAndSync, 2800);
       });
     });
   }
@@ -1043,6 +1046,8 @@
     const btn = document.getElementById('btn-basta');
     btn.classList.remove('hidden');
     btn.disabled = true;
+    const btnFinish = document.getElementById('btn-finish-grace');
+    if (btnFinish) { btnFinish.classList.add('hidden'); btnFinish.disabled = false; }
     clearTimeout(bastaUnlockTimer);
     bastaUnlockTimer = setTimeout(() => {
       if (mobileRoundActive) btn.disabled = false;
@@ -1070,13 +1075,15 @@
       if (mobileRoundActive) {
         publish('player/draft', { id: myPlayerId, round: mobileCurrentRound, answers: ans });
       }
-    }, 800);
+    }, 350);
   }
 
   function showMobileGrace(trigger, seconds) {
     if (!mobileRoundActive) return;
     document.getElementById('btn-basta').classList.add('hidden');
-    document.getElementById('m-basta-hint').textContent = '¡Termina de escribir rápido antes de que se bloquee!';
+    const btnFinish = document.getElementById('btn-finish-grace');
+    if (btnFinish) btnFinish.classList.remove('hidden');
+    document.getElementById('m-basta-hint').textContent = '¡Termina y presiona "Terminar y enviar" antes de que se acabe el tiempo!';
 
     const alertEl = document.getElementById('m-grace-alert');
     alertEl.classList.remove('hidden');
@@ -1105,12 +1112,29 @@
   }
 
   function collectMobileAnswers() {
+    // Quitar foco del campo activo para que el teclado del celular confirme la última palabra/tilde
+    if (document.activeElement && document.activeElement.blur) {
+      document.activeElement.blur();
+    }
     const ans = {};
     document.querySelectorAll('#m-form-container input').forEach(inp => {
       ans[inp.dataset.cat] = inp.value.trim();
       inp.disabled = true;
     });
     return ans;
+  }
+
+  function pressFinishGrace() {
+    if (!mobileRoundActive) return;
+    mobileRoundActive = false;
+    mobileSubmittedRound = mobileCurrentRound;
+    clearInterval(mobileGraceInterval);
+    clearTimeout(draftSendTimer);
+    const answers = collectMobileAnswers();
+    const btnFinish = document.getElementById('btn-finish-grace');
+    if (btnFinish) btnFinish.disabled = true;
+    publish('player/submit', { id: myPlayerId, round: mobileCurrentRound, answers });
+    showMobileWait('✅ ¡Respuestas enviadas!', 'Esperando a que termine el tiempo extra...');
   }
 
   function pressBasta() {
@@ -1191,8 +1215,10 @@
           roundSubmissions[data.id] = data.answers;
           finishedPlayers.add(data.id);
           renderPlayingStatus();
-          // Si ya estamos en la tabla de revisión y llegó tarde, actualizarla en vivo
-          if (currentPhase === 'review') {
+          if (currentPhase === 'grace' && finishedPlayers.size >= Object.keys(players).length) {
+            forceEndRound('Todos terminaron');
+          } else if (currentPhase === 'review') {
+            // Si ya estamos en la tabla de revisión y llegó tarde, actualizarla en vivo
             evaluateRound();
           }
         }
