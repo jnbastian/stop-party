@@ -60,7 +60,7 @@
     .progress-bar { height: 10px; background: var(--panel-light); border-radius: 999px; overflow: hidden; margin-top: 8px; }
     .progress-fill { height: 100%; width: 100%; background: var(--success); transition: width 0.4s linear, background 0.3s; }
 
-    /* Banner de gracia 15s en TV */
+    /* Banner de gracia 10s en TV */
     .grace-banner {
       background: var(--danger); color: white; font-weight: 800; font-size: 1.15rem;
       padding: 10px 18px; border-radius: 12px; margin-top: 10px; display: inline-block;
@@ -161,6 +161,11 @@
       padding: 10px 12px; border-radius: 10px; margin-top: 10px; font-size: 0.95rem;
       animation: pulse 0.9s infinite alternate;
     }
+    .m-conn-dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      background: var(--success); margin-right: 4px;
+    }
+    .m-conn-dot.offline { background: var(--danger); }
     .m-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
     .m-field label { font-size: 0.85rem; font-weight: 700; color: var(--muted); }
     .m-field input {
@@ -297,6 +302,9 @@
       <div style="font-size:2.5rem; margin-bottom:8px;">⏳</div>
       <h3 id="m-wait-title">¡Estás dentro!</h3>
       <p style="color:var(--muted); margin-top:6px;" id="m-wait-msg">Esperando a que el TV inicie la ronda...</p>
+      <p style="font-size:0.75rem; color:var(--muted); margin-top:14px;">
+        <span class="m-conn-dot" id="m-wait-dot"></span><span id="m-wait-conn">Conectado</span>
+      </p>
     </div>
 
     <!-- Jugando -->
@@ -304,7 +312,9 @@
       <div class="m-header">
         <div>
           <div style="font-size:0.75rem; color:var(--muted);">RONDA <span id="m-round-num">1</span></div>
-          <div style="font-weight:700;" id="m-player-badge">Jugador</div>
+          <div style="font-weight:700;">
+            <span class="m-conn-dot" id="m-play-dot"></span><span id="m-player-badge">Jugador</span>
+          </div>
         </div>
         <div class="m-letter" id="m-letter">A</div>
       </div>
@@ -324,15 +334,17 @@
   // ================= CONFIGURACIÓN MQTT =================
   const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
   const TOPIC_ROOT = 'basta-party-co/';
-  const GRACE_SECONDS = 15;
+  const GRACE_SECONDS = 10;
 
+  // Categorías: por defecto activas = Nombre, Apellido, País o Ciudad, Comida, Animal, Objeto
   const DEFAULT_CATEGORIES = [
     { name: 'Nombre', active: true },
-    { name: 'Animal', active: true },
-    { name: 'Comida', active: true },
-    { name: 'Objeto', active: true },
+    { name: 'Apellido', active: true },
     { name: 'País o Ciudad', active: true },
-    { name: 'Película / Serie', active: true },
+    { name: 'Comida', active: true },
+    { name: 'Animal', active: true },
+    { name: 'Objeto', active: true },
+    { name: 'Película / Serie', active: false },
     { name: 'Profesión', active: false },
     { name: 'Color / Fruta', active: false }
   ];
@@ -342,9 +354,9 @@
 
   // Estado global
   let mqttClient = null;
-  let role = 'tv'; // Por defecto siempre es TV host
+  let role = 'tv';
   let roomCode = '';
-  let myPlayerId = 'p_' + Math.random().toString(36).slice(2, 9);
+  let myPlayerId = '';
   let myPlayerName = '';
 
   // Estado Host (TV)
@@ -357,17 +369,69 @@
   let timeLeft = 0;
   let totalTimerDuration = 60;
   let graceActive = false;
+  let graceTriggerName = '';
   let roundLocked = false;
   let roundSubmissions = {};
   let roundReviewData = {};
   let finishedPlayers = new Set();
+  let currentPhase = 'lobby'; // 'lobby' | 'playing' | 'grace' | 'review' | 'gameover'
 
   // Estado Mobile
   let mobileCategories = [];
+  let mobileCurrentRound = 0;
+  let mobileCurrentLetter = '';
   let mobileRoundActive = false;
+  let mobileSubmittedRound = 0;
   let mobileGraceInterval = null;
   let mobileGraceLeft = 0;
   let bastaUnlockTimer = null;
+
+  // ================= PERSISTENCIA EN CELULAR (localStorage) =================
+  function getSessionKey(room) {
+    return `basta_party_session_${room}`;
+  }
+
+  function getDraftKey(room, round) {
+    return `basta_party_draft_${room}_r${round}`;
+  }
+
+  function saveMobileSession(room, playerId, name) {
+    try {
+      localStorage.setItem(getSessionKey(room), JSON.stringify({
+        playerId,
+        name,
+        savedAt: Date.now()
+      }));
+    } catch (e) {}
+  }
+
+  function loadMobileSession(room) {
+    try {
+      const raw = localStorage.getItem(getSessionKey(room));
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveMobileDraft(room, round, letter, categories, answers) {
+    try {
+      localStorage.setItem(getDraftKey(room, round), JSON.stringify({
+        round, letter, categories, answers
+      }));
+    } catch (e) {}
+  }
+
+  function loadMobileDraft(room, round) {
+    try {
+      const raw = localStorage.getItem(getDraftKey(room, round));
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) {
+      return null;
+    }
+  }
 
   // ================= UTILIDADES =================
   function normalizeText(str) {
@@ -420,17 +484,45 @@
     el.prepend(div);
   }
 
+  function setMobileConnUI(online) {
+    const dots = [document.getElementById('m-wait-dot'), document.getElementById('m-play-dot')];
+    dots.forEach(d => {
+      if (d) d.classList.toggle('offline', !online);
+    });
+    const txt = document.getElementById('m-wait-conn');
+    if (txt) txt.textContent = online ? 'Conectado' : 'Reconectando...';
+  }
+
   function connectMQTT(onReady) {
-    const clientId = 'basta_' + Math.random().toString(36).slice(2, 10);
-    mqttClient = mqtt.connect(MQTT_BROKER, { clientId, clean: true, reconnectPeriod: 2000 });
+    if (mqttClient && mqttClient.connected) {
+      if (onReady) onReady();
+      return;
+    }
+    const clientId = 'basta_' + (myPlayerId || 'tv') + '_' + Math.random().toString(36).slice(2, 6);
+    mqttClient = mqtt.connect(MQTT_BROKER, {
+      clientId,
+      clean: true,
+      reconnectPeriod: 1500,
+      keepalive: 30
+    });
     mqttClient.on('connect', () => {
       const s = document.getElementById('tv-mqtt-status');
       if (s) s.textContent = 'MQTT: Conectado ✅';
+      setMobileConnUI(true);
       if (onReady) onReady();
+    });
+    mqttClient.on('reconnect', () => {
+      const s = document.getElementById('tv-mqtt-status');
+      if (s) s.textContent = 'MQTT: Reconectando...';
+      setMobileConnUI(false);
+    });
+    mqttClient.on('offline', () => {
+      setMobileConnUI(false);
     });
     mqttClient.on('error', () => {
       const s = document.getElementById('tv-mqtt-status');
       if (s) s.textContent = 'MQTT: Error de conexión ⚠️';
+      setMobileConnUI(false);
     });
     mqttClient.on('message', (topic, payload) => {
       try {
@@ -440,9 +532,9 @@
     });
   }
 
-  function publish(subtopic, obj) {
+  function publish(subtopic, obj, retain = false) {
     if (!mqttClient || !mqttClient.connected) return;
-    mqttClient.publish(`${TOPIC_ROOT}${roomCode}/${subtopic}`, JSON.stringify(obj));
+    mqttClient.publish(`${TOPIC_ROOT}${roomCode}/${subtopic}`, JSON.stringify(obj), { retain, qos: 0 });
   }
 
   // Enrutamiento automático: si trae ?room=XXXX es Celular (vía QR), si no siempre es TV Host
@@ -487,6 +579,8 @@
 
     connectMQTT(() => {
       mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/player/#`);
+      // Publicar estado inicial retained para limpiar cualquier estado viejo de la misma sala
+      publish('host/state', { phase: 'lobby' }, true);
       logEvent(`Sala <b>${roomCode}</b> lista. Escanea el QR para unirte.`);
     });
   }
@@ -524,6 +618,36 @@
     return letter;
   }
 
+  function buildCurrentHostState() {
+    if (currentPhase === 'playing') {
+      return {
+        phase: 'playing',
+        round: currentRound,
+        letter: currentLetter,
+        categories: gameConfig.categories,
+        timeSec: gameConfig.timeSec,
+        timeLeft
+      };
+    }
+    if (currentPhase === 'grace') {
+      return {
+        phase: 'grace',
+        round: currentRound,
+        letter: currentLetter,
+        categories: gameConfig.categories,
+        trigger: graceTriggerName,
+        seconds: timeLeft
+      };
+    }
+    if (currentPhase === 'gameover') {
+      return { phase: 'gameover' };
+    }
+    if (currentPhase === 'review') {
+      return { phase: 'lock', round: currentRound, trigger: 'Revisión' };
+    }
+    return { phase: 'lobby' };
+  }
+
   function startGame() {
     const activeCats = DEFAULT_CATEGORIES.filter(c => c.active).map(c => c.name);
     if (activeCats.length < 1) { alert('Selecciona al menos una categoría.'); return; }
@@ -549,8 +673,10 @@
       return;
     }
     currentLetter = pickRandomLetter();
+    currentPhase = 'playing';
     roundLocked = false;
     graceActive = false;
+    graceTriggerName = '';
     roundSubmissions = {};
     finishedPlayers.clear();
 
@@ -563,24 +689,19 @@
     renderPlayingStatus();
 
     logEvent(`▶️ Ronda <b>${currentRound}</b> iniciada. Letra: <b>${currentLetter}</b>`);
-    publish('host/state', {
-      phase: 'playing',
-      round: currentRound,
-      letter: currentLetter,
-      categories: gameConfig.categories,
-      timeSec: gameConfig.timeSec
-    });
-
-    // Timer principal
-    clearInterval(timerInterval);
     totalTimerDuration = gameConfig.timeSec;
     timeLeft = gameConfig.timeSec;
+
+    // Publicar con retain: true para que cualquier celular que se recargue o despierte reciba el formulario al instante
+    publish('host/state', buildCurrentHostState(), true);
+
+    clearInterval(timerInterval);
     updateTimerUI();
     timerInterval = setInterval(() => {
       timeLeft--;
       updateTimerUI();
       if (timeLeft <= 0) {
-        forceEndRound(graceActive ? 'Fin de los 15s extra' : 'Tiempo agotado');
+        forceEndRound(graceActive ? `Fin de los ${GRACE_SECONDS}s extra` : 'Tiempo agotado');
       }
     }, 1000);
   }
@@ -588,9 +709,10 @@
   function startGracePeriod(triggerName) {
     if (graceActive || roundLocked) return;
     graceActive = true;
+    graceTriggerName = triggerName;
+    currentPhase = 'grace';
     clearInterval(timerInterval);
 
-    // 15 segundos adicionales para los demás jugadores
     totalTimerDuration = GRACE_SECONDS;
     timeLeft = GRACE_SECONDS;
 
@@ -602,11 +724,7 @@
     banner.classList.remove('hidden');
 
     logEvent(`🛑 <b>${triggerName}</b> gritó ¡BASTA! Dando <b>${GRACE_SECONDS}s adicionales</b>.`, 'basta');
-    publish('host/state', {
-      phase: 'grace',
-      trigger: triggerName,
-      seconds: GRACE_SECONDS
-    });
+    publish('host/state', buildCurrentHostState(), true);
 
     updateTimerUI();
     timerInterval = setInterval(() => {
@@ -642,12 +760,12 @@
     if (roundLocked) return;
     roundLocked = true;
     graceActive = false;
+    currentPhase = 'review';
     clearInterval(timerInterval);
     document.getElementById('tv-timer-box').classList.remove('grace');
     logEvent(`⏹️ Ronda ${currentRound} cerrada (${triggerName}).`, 'basta');
-    publish('host/state', { phase: 'lock', trigger: triggerName });
+    publish('host/state', { phase: 'lock', round: currentRound, trigger: triggerName }, true);
 
-    // Esperar 1.2s para recibir respuestas finales de todos los celulares
     setTimeout(() => {
       evaluateRound();
     }, 1200);
@@ -762,7 +880,8 @@
   }
 
   function showGameOver() {
-    publish('host/state', { phase: 'gameover' });
+    currentPhase = 'gameover';
+    publish('host/state', { phase: 'gameover' }, true);
     document.getElementById('tv-round-label').textContent = 'PARTIDA FINALIZADA';
     document.getElementById('tv-timer').textContent = '🏁';
     const sorted = Object.values(players).sort((a, b) => b.score - a.score);
@@ -790,19 +909,59 @@
   }
 
   function resetGame() {
+    currentPhase = 'lobby';
+    publish('host/state', { phase: 'lobby' }, true);
     document.getElementById('tv-config-panel').classList.remove('hidden');
     document.getElementById('tv-round-label').textContent = 'SALA DE ESPERA';
     document.getElementById('tv-timer').textContent = '--';
     setTVStage('lobby');
   }
 
-  // ================= MODO CELULAR (Vía QR) =================
+  // ================= MODO CELULAR (Vía QR + Sesión Persistente) =================
   function initMobile(prefillRoom) {
     role = 'mobile';
     roomCode = prefillRoom;
     document.getElementById('tv-view').classList.add('hidden');
     document.getElementById('mobile-view').classList.remove('hidden');
     document.getElementById('m-room-badge').textContent = roomCode;
+
+    // Verificar si ya tenía sesión guardada en este celular para esta sala
+    const saved = loadMobileSession(roomCode);
+    if (saved && saved.playerId && saved.name) {
+      myPlayerId = saved.playerId;
+      myPlayerName = saved.name;
+      connectMobileAndSync(true);
+    } else {
+      myPlayerId = 'p_' + Math.random().toString(36).slice(2, 9);
+    }
+
+    // Re-sincronizar cuando la pantalla del celular se vuelve a encender o se vuelve a la pestaña
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && myPlayerName) {
+        if (!mqttClient || !mqttClient.connected) {
+          connectMobileAndSync(true);
+        } else {
+          mqttClient.publish(`${TOPIC_ROOT}${roomCode}/player/sync`, JSON.stringify({ id: myPlayerId, name: myPlayerName }));
+        }
+      }
+    });
+  }
+
+  function connectMobileAndSync(isReconnect = false) {
+    document.getElementById('m-stage-join').classList.add('hidden');
+    document.getElementById('m-stage-wait').classList.remove('hidden');
+    document.getElementById('m-player-badge').textContent = myPlayerName;
+    if (isReconnect) {
+      document.getElementById('m-wait-title').textContent = `¡Hola de nuevo, ${myPlayerName}!`;
+      document.getElementById('m-wait-msg').textContent = 'Recuperando tu sesión...';
+    }
+
+    connectMQTT(() => {
+      mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/host/#`);
+      // Enviar join/sync con el mismo playerId para evitar duplicados
+      publish('player/join', { id: myPlayerId, name: myPlayerName, isReconnect });
+      publish('player/sync', { id: myPlayerId, name: myPlayerName });
+    });
   }
 
   function joinRoom() {
@@ -812,20 +971,31 @@
       return;
     }
     myPlayerName = name;
+    saveMobileSession(roomCode, myPlayerId, myPlayerName);
     document.getElementById('m-join-status').textContent = 'Conectando...';
-
-    connectMQTT(() => {
-      mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/host/#`);
-      publish('player/join', { id: myPlayerId, name: myPlayerName });
-      document.getElementById('m-stage-join').classList.add('hidden');
-      document.getElementById('m-stage-wait').classList.remove('hidden');
-      document.getElementById('m-player-badge').textContent = myPlayerName;
-    });
+    connectMobileAndSync(false);
   }
 
-  function showMobilePlaying(data) {
+  function showMobilePlaying(data, isGrace = false) {
+    // Si el jugador ya envió ¡BASTA! en esta misma ronda, no volver a abrir el formulario
+    if (mobileSubmittedRound === data.round && !isGrace) {
+      showMobileWait('¡Gritaste ¡BASTA!! 🛑', `Dando ${GRACE_SECONDS} segundos extra a los demás jugadores...`);
+      return;
+    }
+    if (mobileSubmittedRound === data.round && isGrace) {
+      return;
+    }
+
+    // Evitar recrear inputs y borrar lo escrito si ya está viendo la misma ronda
+    if (mobileRoundActive && mobileCurrentRound === data.round) {
+      if (isGrace) showMobileGrace(data.trigger, data.seconds);
+      return;
+    }
+
     mobileRoundActive = true;
-    mobileCategories = data.categories;
+    mobileCurrentRound = data.round;
+    mobileCurrentLetter = data.letter;
+    mobileCategories = data.categories || [];
     clearInterval(mobileGraceInterval);
 
     document.getElementById('m-stage-wait').classList.add('hidden');
@@ -835,13 +1005,20 @@
     document.getElementById('m-grace-alert').classList.add('hidden');
     document.getElementById('m-basta-hint').textContent = 'Se habilita en unos segundos o al llenar todos los campos.';
 
+    // Restaurar borrador si el celular se recargó a mitad de ronda
+    const draft = loadMobileDraft(roomCode, data.round);
+    const savedAnswers = (draft && draft.answers) ? draft.answers : {};
+
     const form = document.getElementById('m-form-container');
-    form.innerHTML = mobileCategories.map((cat, i) => `
-      <div class="m-field">
-        <label>${cat}</label>
-        <input type="text" id="m-cat-${i}" data-cat="${cat}" placeholder="${data.letter}..." oninput="checkBastaReady()" autocomplete="off" />
-      </div>
-    `).join('');
+    form.innerHTML = mobileCategories.map((cat, i) => {
+      const val = savedAnswers[cat] ? String(savedAnswers[cat]).replace(/"/g, '&quot;') : '';
+      return `
+        <div class="m-field">
+          <label>${cat}</label>
+          <input type="text" id="m-cat-${i}" data-cat="${cat}" value="${val}" placeholder="${data.letter}..." oninput="onMobileInput()" autocomplete="off" />
+        </div>
+      `;
+    }).join('');
 
     const btn = document.getElementById('btn-basta');
     btn.classList.remove('hidden');
@@ -850,11 +1027,25 @@
     bastaUnlockTimer = setTimeout(() => {
       if (mobileRoundActive) btn.disabled = false;
     }, 12000);
+    checkBastaReady();
+
+    if (isGrace) {
+      showMobileGrace(data.trigger, data.seconds);
+    }
+  }
+
+  function onMobileInput() {
+    if (!mobileRoundActive) return;
+    const ans = {};
+    document.querySelectorAll('#m-form-container input').forEach(inp => {
+      ans[inp.dataset.cat] = inp.value;
+    });
+    saveMobileDraft(roomCode, mobileCurrentRound, mobileCurrentLetter, mobileCategories, ans);
+    checkBastaReady();
   }
 
   function showMobileGrace(trigger, seconds) {
     if (!mobileRoundActive) return;
-    // Ocultar botón ¡BASTA! porque ya alguien lo presionó
     document.getElementById('btn-basta').classList.add('hidden');
     document.getElementById('m-basta-hint').textContent = '¡Termina de escribir rápido antes de que se bloquee!';
 
@@ -878,7 +1069,7 @@
   function checkBastaReady() {
     if (!mobileRoundActive) return;
     const inputs = Array.from(document.querySelectorAll('#m-form-container input'));
-    const allFilled = inputs.every(inp => inp.value.trim().length > 0);
+    const allFilled = inputs.length > 0 && inputs.every(inp => inp.value.trim().length > 0);
     if (allFilled) {
       document.getElementById('btn-basta').disabled = false;
     }
@@ -896,11 +1087,12 @@
   function pressBasta() {
     if (!mobileRoundActive) return;
     mobileRoundActive = false;
+    mobileSubmittedRound = mobileCurrentRound;
     clearInterval(mobileGraceInterval);
     const answers = collectMobileAnswers();
     document.getElementById('btn-basta').disabled = true;
     publish('player/basta', { id: myPlayerId, name: myPlayerName, answers });
-    showMobileWait('¡Gritaste ¡BASTA!! 🛑', 'Dando 15 segundos extra a los demás jugadores...');
+    showMobileWait('¡Gritaste ¡BASTA!! 🛑', `Dando ${GRACE_SECONDS} segundos extra a los demás jugadores...`);
   }
 
   function showMobileWait(title, msg) {
@@ -914,13 +1106,36 @@
   function handleMQTTMessage(topic, data) {
     if (role === 'tv') {
       if (topic.endsWith('/player/join')) {
+        const existingByName = Object.values(players).find(
+          p => normalizeText(p.name) === normalizeText(data.name) && p.id !== data.id
+        );
         if (!players[data.id]) {
-          players[data.id] = { id: data.id, name: data.name, score: 0, bastaCount: 0, uniqueCount: 0, dupCount: 0 };
-          logEvent(`👋 <b>${data.name}</b> se unió a la sala.`);
+          if (existingByName && data.isReconnect) {
+            // Re-vincular si el mismo jugador se reconecta con su nombre
+            players[data.id] = existingByName;
+            delete players[existingByName.id];
+            players[data.id].id = data.id;
+          } else {
+            players[data.id] = { id: data.id, name: data.name, score: 0, bastaCount: 0, uniqueCount: 0, dupCount: 0 };
+            logEvent(`👋 <b>${data.name}</b> se unió a la sala.`);
+          }
         } else {
           players[data.id].name = data.name;
+          if (!data.isReconnect) {
+            logEvent(`🔄 <b>${data.name}</b> recuperó su sesión.`);
+          }
         }
         updateTVPlayerList();
+        if (currentPhase === 'playing' || currentPhase === 'grace') {
+          renderPlayingStatus();
+          // Enviar estado actual al jugador que acaba de unirse o reconectarse
+          publish('host/state', buildCurrentHostState(), true);
+        }
+      } else if (topic.endsWith('/player/sync')) {
+        // Responder inmediatamente con el estado actual cuando un celular despierta o recarga
+        if (currentPhase === 'playing' || currentPhase === 'grace') {
+          publish('host/state', buildCurrentHostState(), true);
+        }
       } else if (topic.endsWith('/player/basta')) {
         if (!roundLocked && !graceActive) {
           if (players[data.id]) players[data.id].bastaCount++;
@@ -928,7 +1143,6 @@
           finishedPlayers.add(data.id);
           renderPlayingStatus();
 
-          // Si todos los jugadores ya terminaron, cerrar de una vez
           if (finishedPlayers.size >= Object.keys(players).length) {
             forceEndRound(data.name);
           } else {
@@ -942,10 +1156,13 @@
       }
     } else if (role === 'mobile') {
       if (topic.endsWith('/host/state')) {
-        if (data.phase === 'playing') {
-          showMobilePlaying(data);
+        if (data.phase === 'lobby') {
+          mobileRoundActive = false;
+          showMobileWait('¡Estás dentro!', 'Esperando a que el TV inicie la ronda...');
+        } else if (data.phase === 'playing') {
+          showMobilePlaying(data, false);
         } else if (data.phase === 'grace') {
-          showMobileGrace(data.trigger, data.seconds);
+          showMobilePlaying(data, true);
         } else if (data.phase === 'lock') {
           clearInterval(mobileGraceInterval);
           if (mobileRoundActive) {
