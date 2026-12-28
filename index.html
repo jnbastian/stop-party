@@ -535,7 +535,7 @@
 
   function publish(subtopic, obj, retain = false) {
     if (!mqttClient || !mqttClient.connected) return;
-    mqttClient.publish(`${TOPIC_ROOT}${roomCode}/${subtopic}`, JSON.stringify(obj), { retain, qos: 0 });
+    mqttClient.publish(`${TOPIC_ROOT}${roomCode}/${subtopic}`, JSON.stringify(obj), { retain, qos: 1 });
   }
 
   // Enrutamiento automático: si trae ?room=XXXX es Celular (vía QR), si no siempre es TV Host
@@ -774,9 +774,16 @@
     logEvent(`⏹️ Ronda ${currentRound} cerrada (${triggerName}).`, 'basta');
     publish('host/state', { phase: 'lock', round: currentRound, trigger: triggerName }, true);
 
-    setTimeout(() => {
-      evaluateRound();
-    }, 1200);
+    // Dar hasta 3s para recibir envíos tardíos, pero evaluar antes si ya llegaron todos
+    let waitMs = 0;
+    const checkAll = setInterval(() => {
+      waitMs += 250;
+      const totalPlayers = Object.keys(players).length;
+      if (finishedPlayers.size >= totalPlayers || waitMs >= 3000) {
+        clearInterval(checkAll);
+        evaluateRound();
+      }
+    }, 250);
   }
 
   function evaluateRound() {
@@ -1047,6 +1054,7 @@
     }
   }
 
+  let draftSendTimer = null;
   function onMobileInput() {
     if (!mobileRoundActive) return;
     const ans = {};
@@ -1055,6 +1063,14 @@
     });
     saveMobileDraft(roomCode, mobileCurrentRound, mobileCurrentLetter, mobileCategories, ans);
     checkBastaReady();
+
+    // Enviar borrador en vivo (debounce 800ms) para que el TV siempre tenga lo escrito
+    clearTimeout(draftSendTimer);
+    draftSendTimer = setTimeout(() => {
+      if (mobileRoundActive) {
+        publish('player/draft', { id: myPlayerId, round: mobileCurrentRound, answers: ans });
+      }
+    }, 800);
   }
 
   function showMobileGrace(trigger, seconds) {
@@ -1150,22 +1166,36 @@
           publish('host/state', buildCurrentHostState(), true);
         }
       } else if (topic.endsWith('/player/basta')) {
-        if (!roundLocked && !graceActive) {
-          if (players[data.id]) players[data.id].bastaCount++;
+        // SIEMPRE guardar respuestas aunque ya haya habido un ¡BASTA! previo
+        if (data.answers) {
           roundSubmissions[data.id] = data.answers;
           finishedPlayers.add(data.id);
           renderPlayingStatus();
-
+        }
+        if (!roundLocked && !graceActive) {
+          if (players[data.id]) players[data.id].bastaCount++;
           if (finishedPlayers.size >= Object.keys(players).length) {
             forceEndRound(data.name);
           } else {
             startGracePeriod(data.name);
           }
+        } else if (currentPhase === 'review') {
+          evaluateRound();
+        }
+      } else if (topic.endsWith('/player/draft')) {
+        if ((!data.round || data.round === currentRound) && !finishedPlayers.has(data.id)) {
+          roundSubmissions[data.id] = data.answers;
         }
       } else if (topic.endsWith('/player/submit')) {
-        roundSubmissions[data.id] = data.answers;
-        finishedPlayers.add(data.id);
-        renderPlayingStatus();
+        if (!data.round || data.round === currentRound) {
+          roundSubmissions[data.id] = data.answers;
+          finishedPlayers.add(data.id);
+          renderPlayingStatus();
+          // Si ya estamos en la tabla de revisión y llegó tarde, actualizarla en vivo
+          if (currentPhase === 'review') {
+            evaluateRound();
+          }
+        }
       }
     } else if (role === 'mobile') {
       if (topic.endsWith('/host/state')) {
@@ -1178,10 +1208,17 @@
           showMobilePlaying(data, true);
         } else if (data.phase === 'lock') {
           clearInterval(mobileGraceInterval);
+          const lockRound = data.round || mobileCurrentRound;
           if (mobileRoundActive) {
             mobileRoundActive = false;
             const answers = collectMobileAnswers();
-            publish('player/submit', { id: myPlayerId, answers });
+            publish('player/submit', { id: myPlayerId, round: lockRound, answers });
+          } else {
+            // Si el celular perdió el evento playing o se desconectó, igual enviar su borrador guardado
+            const draft = loadMobileDraft(roomCode, lockRound);
+            if (draft && draft.answers && Object.keys(draft.answers).length > 0) {
+              publish('player/submit', { id: myPlayerId, round: lockRound, answers: draft.answers });
+            }
           }
           showMobileWait(`¡Ronda cerrada!`, 'Mira la pantalla del TV para calificar las respuestas.');
         } else if (data.phase === 'gameover') {
