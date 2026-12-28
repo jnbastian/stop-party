@@ -40,21 +40,6 @@
     .btn-danger { background: var(--danger); }
     .btn-success { background: var(--success); color: #052e16; }
     .btn-sm { padding: 6px 10px; font-size: 0.8rem; border-radius: 6px; }
-    .badge { padding: 3px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
-
-    /* Selector inicial */
-    #role-screen {
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      min-height: 100vh; padding: 24px; text-align: center; gap: 20px;
-    }
-    #role-screen h1 { font-size: clamp(2.5rem, 6vw, 4rem); color: var(--accent); letter-spacing: -1px; }
-    .role-cards { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; max-width: 700px; width: 100%; }
-    .role-card {
-      background: var(--panel); border: 2px solid var(--panel-light); border-radius: var(--radius);
-      padding: 28px; width: 280px; cursor: pointer; transition: border-color 0.2s, transform 0.15s;
-    }
-    .role-card:hover { border-color: var(--accent); transform: translateY(-4px); }
-    .role-card .icon { font-size: 3rem; margin-bottom: 12px; }
 
     /* MODO TV: 3 Columnas */
     #tv-view {
@@ -69,10 +54,22 @@
     .tv-col h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); border-bottom: 1px solid var(--panel-light); padding-bottom: 8px; }
 
     /* Barra de tiempo */
-    .timer-box { background: var(--bg); padding: 12px; border-radius: 10px; text-align: center; }
+    .timer-box { background: var(--bg); padding: 12px; border-radius: 10px; text-align: center; transition: border 0.2s; border: 2px solid transparent; }
+    .timer-box.grace { border-color: var(--danger); background: rgba(239, 68, 68, 0.12); }
     .timer-num { font-size: 2.2rem; font-weight: 900; font-variant-numeric: tabular-nums; }
     .progress-bar { height: 10px; background: var(--panel-light); border-radius: 999px; overflow: hidden; margin-top: 8px; }
     .progress-fill { height: 100%; width: 100%; background: var(--success); transition: width 0.4s linear, background 0.3s; }
+
+    /* Banner de gracia 15s en TV */
+    .grace-banner {
+      background: var(--danger); color: white; font-weight: 800; font-size: 1.15rem;
+      padding: 10px 18px; border-radius: 12px; margin-top: 10px; display: inline-block;
+      animation: pulse 1s infinite alternate;
+    }
+    @keyframes pulse {
+      from { transform: scale(1); opacity: 0.92; }
+      to { transform: scale(1.04); opacity: 1; }
+    }
 
     /* Configuración TV */
     .cfg-group { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
@@ -159,6 +156,11 @@
       font-size: 2.6rem; font-weight: 900; color: var(--accent); line-height: 1;
       background: var(--bg); padding: 4px 16px; border-radius: 10px;
     }
+    .m-grace-alert {
+      background: var(--danger); color: white; font-weight: 800; text-align: center;
+      padding: 10px 12px; border-radius: 10px; margin-top: 10px; font-size: 0.95rem;
+      animation: pulse 0.9s infinite alternate;
+    }
     .m-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
     .m-field label { font-size: 0.85rem; font-weight: 700; color: var(--muted); }
     .m-field input {
@@ -185,30 +187,12 @@
 </head>
 <body>
 
-  <!-- Pantalla de selección de rol -->
-  <section id="role-screen">
-    <h1>🎉 Basta Party</h1>
-    <p style="color: var(--muted); max-width: 480px;">El clásico juego de Stop / Basta para jugar en familia usando el TV como pantalla principal y los celulares como controles.</p>
-    <div class="role-cards">
-      <div class="role-card" onclick="initTV()">
-        <div class="icon">📺</div>
-        <h3>Pantalla TV (Host)</h3>
-        <p style="color: var(--muted); font-size: 0.9rem; margin-top: 6px;">Crea la sala, muestra el código QR, la letra gigante y la tabla de resultados.</p>
-      </div>
-      <div class="role-card" onclick="initMobile()">
-        <div class="icon">📱</div>
-        <h3>Unirme con Celular</h3>
-        <p style="color: var(--muted); font-size: 0.9rem; margin-top: 6px;">Ingresa el código de la sala y usa tu teléfono para responder y gritar ¡BASTA!</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- VISTA TV (3 Columnas) -->
-  <section id="tv-view" class="hidden">
+  <!-- VISTA TV (3 Columnas) - Pantalla principal por defecto -->
+  <section id="tv-view">
     <!-- Columna Izquierda -->
     <aside class="tv-col">
       <h2>⏱️ Tiempo & Sala</h2>
-      <div class="timer-box">
+      <div class="timer-box" id="tv-timer-box">
         <div style="font-size: 0.75rem; color: var(--muted);" id="tv-round-label">SALA DE ESPERA</div>
         <div class="timer-num" id="tv-timer">--</div>
         <div class="progress-bar"><div class="progress-fill" id="tv-progress"></div></div>
@@ -246,9 +230,10 @@
     <main class="tv-col" id="tv-center">
       <!-- Estado: Lobby -->
       <div id="tv-stage-lobby">
-        <p style="color:var(--muted); font-weight:600;">Escanea para unirte o ingresa a esta URL:</p>
+        <h1 style="font-size: 2.2rem; color: var(--accent); margin-bottom: 6px;">🎉 Basta Party</h1>
+        <p style="color:var(--muted); font-weight:600;">Escanea el código QR con tu celular para unirte:</p>
         <div id="qr-container"></div>
-        <div>Código de sala: <span class="room-code" id="tv-room-code">----</span></div>
+        <div>Sala: <span class="room-code" id="tv-room-code">----</span></div>
         <p id="tv-join-url" style="font-size:0.75rem; color:var(--muted); margin: 6px 0 18px; word-break:break-all;"></p>
         <button class="btn btn-accent" id="btn-start-game" onclick="startGame()">🚀 Iniciar Partida</button>
       </div>
@@ -257,7 +242,8 @@
       <div id="tv-stage-playing" class="hidden" style="width:100%;">
         <div style="color:var(--muted); font-weight:700; letter-spacing:1px;">LETRA DE LA RONDA</div>
         <div class="big-letter" id="tv-big-letter">A</div>
-        <div style="font-size:1.1rem; color:var(--muted);">¡Escribe rápido y presiona <strong>¡BASTA!</strong></div>
+        <div id="tv-playing-subtitle" style="font-size:1.1rem; color:var(--muted);">¡Escribe rápido y presiona <strong>¡BASTA!</strong></div>
+        <div id="tv-grace-banner" class="grace-banner hidden"></div>
         <div class="player-status-grid" id="tv-playing-status"></div>
         <button class="btn btn-danger" style="margin-top:24px;" onclick="forceEndRound('Host (TV)')">⏹️ Terminar ronda ahora</button>
       </div>
@@ -294,15 +280,14 @@
     </aside>
   </section>
 
-  <!-- VISTA CELULAR -->
+  <!-- VISTA CELULAR (Solo accesible vía código QR ?room=XXXX) -->
   <section id="mobile-view" class="hidden">
     <!-- Unirse -->
     <div class="m-card" id="m-stage-join">
-      <h2 style="color:var(--accent); margin-bottom:10px;">🎉 Basta Party</h2>
-      <label style="font-size:0.85rem; color:var(--muted);">Código de sala</label>
-      <input type="text" id="m-room-input" class="m-input-join" placeholder="Ej. 4821" maxlength="6" />
+      <h2 style="color:var(--accent); margin-bottom:6px;">🎉 Basta Party</h2>
+      <p style="color:var(--muted); font-size:0.9rem; margin-bottom:14px;">Sala <strong id="m-room-badge" style="color:var(--accent);">----</strong></p>
       <label style="font-size:0.85rem; color:var(--muted);">Tu nombre</label>
-      <input type="text" id="m-name-input" class="m-input-join" placeholder="Ej. Sebastian" maxlength="16" />
+      <input type="text" id="m-name-input" class="m-input-join" placeholder="Ej. Sebastian" maxlength="16" autocomplete="given-name" />
       <button class="btn btn-accent" style="width:100%;" onclick="joinRoom()">Entrar a la sala</button>
       <p id="m-join-status" style="color:var(--muted); font-size:0.85rem; margin-top:8px;"></p>
     </div>
@@ -324,6 +309,8 @@
         <div class="m-letter" id="m-letter">A</div>
       </div>
 
+      <div id="m-grace-alert" class="m-grace-alert hidden"></div>
+
       <div class="m-card" style="margin-top:12px;" id="m-form-container"></div>
 
       <button id="btn-basta" onclick="pressBasta()" disabled>¡BASTA!</button>
@@ -337,6 +324,7 @@
   // ================= CONFIGURACIÓN MQTT =================
   const MQTT_BROKER = 'wss://broker.emqx.io:8084/mqtt';
   const TOPIC_ROOT = 'basta-party-co/';
+  const GRACE_SECONDS = 15;
 
   const DEFAULT_CATEGORIES = [
     { name: 'Nombre', active: true },
@@ -354,27 +342,31 @@
 
   // Estado global
   let mqttClient = null;
-  let role = null; // 'tv' | 'mobile'
+  let role = 'tv'; // Por defecto siempre es TV host
   let roomCode = '';
   let myPlayerId = 'p_' + Math.random().toString(36).slice(2, 9);
   let myPlayerName = '';
 
   // Estado Host (TV)
-  let players = {}; // { id: { id, name, score, bastaCount, uniqueCount, dupCount } }
+  let players = {};
   let gameConfig = { rounds: 5, timeSec: 60, excludeHard: true, categories: [] };
   let currentRound = 0;
   let currentLetter = '';
   let usedLetters = [];
   let timerInterval = null;
   let timeLeft = 0;
+  let totalTimerDuration = 60;
+  let graceActive = false;
   let roundLocked = false;
-  let roundSubmissions = {}; // { playerId: { catName: word } }
-  let roundReviewData = {};  // { catName: { playerId: { raw, norm, pts, status, manualOverride } } }
+  let roundSubmissions = {};
+  let roundReviewData = {};
   let finishedPlayers = new Set();
 
   // Estado Mobile
   let mobileCategories = [];
   let mobileRoundActive = false;
+  let mobileGraceInterval = null;
+  let mobileGraceLeft = 0;
   let bastaUnlockTimer = null;
 
   // ================= UTILIDADES =================
@@ -433,4 +425,543 @@
     mqttClient = mqtt.connect(MQTT_BROKER, { clientId, clean: true, reconnectPeriod: 2000 });
     mqttClient.on('connect', () => {
       const s = document.getElementById('tv-mqtt-status');
-      if (s) s.textContent = 'MQTT: Conectado ✅'
+      if (s) s.textContent = 'MQTT: Conectado ✅';
+      if (onReady) onReady();
+    });
+    mqttClient.on('error', () => {
+      const s = document.getElementById('tv-mqtt-status');
+      if (s) s.textContent = 'MQTT: Error de conexión ⚠️';
+    });
+    mqttClient.on('message', (topic, payload) => {
+      try {
+        const data = JSON.parse(payload.toString());
+        handleMQTTMessage(topic, data);
+      } catch (e) { console.error(e); }
+    });
+  }
+
+  function publish(subtopic, obj) {
+    if (!mqttClient || !mqttClient.connected) return;
+    mqttClient.publish(`${TOPIC_ROOT}${roomCode}/${subtopic}`, JSON.stringify(obj));
+  }
+
+  // Enrutamiento automático: si trae ?room=XXXX es Celular (vía QR), si no siempre es TV Host
+  window.addEventListener('DOMContentLoaded', () => {
+    const params = new URLSearchParams(window.location.search);
+    const r = params.get('room');
+    if (r && r.trim().length > 0) {
+      initMobile(r.trim());
+    } else {
+      initTV();
+    }
+  });
+
+  // ================= MODO TV (HOST) =================
+  function initTV() {
+    role = 'tv';
+    roomCode = Math.floor(1000 + Math.random() * 9000).toString();
+    document.getElementById('tv-view').classList.remove('hidden');
+    document.getElementById('mobile-view').classList.add('hidden');
+    document.getElementById('tv-room-code').textContent = roomCode;
+
+    // Render categorías seleccionables
+    const catBox = document.getElementById('cfg-categories');
+    catBox.innerHTML = '';
+    DEFAULT_CATEGORIES.forEach((c, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'cat-chip' + (c.active ? ' active' : '');
+      chip.textContent = c.name;
+      chip.onclick = () => {
+        DEFAULT_CATEGORIES[idx].active = !DEFAULT_CATEGORIES[idx].active;
+        chip.classList.toggle('active');
+      };
+      catBox.appendChild(chip);
+    });
+
+    // QR Code
+    const joinUrl = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
+    document.getElementById('tv-join-url').textContent = joinUrl;
+    new QRCode(document.getElementById('qr-container'), {
+      text: joinUrl, width: 200, height: 200, colorDark: '#0f172a', colorLight: '#ffffff'
+    });
+
+    connectMQTT(() => {
+      mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/player/#`);
+      logEvent(`Sala <b>${roomCode}</b> lista. Escanea el QR para unirte.`);
+    });
+  }
+
+  function setTVStage(stage) {
+    ['lobby', 'playing', 'review', 'gameover'].forEach(s => {
+      document.getElementById(`tv-stage-${s}`).classList.toggle('hidden', s !== stage);
+    });
+  }
+
+  function updateTVPlayerList() {
+    const list = Object.values(players).sort((a, b) => b.score - a.score);
+    document.getElementById('tv-player-count').textContent = list.length;
+    const container = document.getElementById('tv-player-list');
+    if (!list.length) {
+      container.innerHTML = '<div style="color:var(--muted); font-size:0.85rem;">Esperando jugadores...</div>';
+      return;
+    }
+    container.innerHTML = list.map(p => `
+      <div class="player-item">
+        <span>${p.name}</span>
+        <span class="player-score">${p.score} pts</span>
+      </div>
+    `).join('');
+  }
+
+  function pickRandomLetter() {
+    const pool = ALPHABET_ALL.filter(l => {
+      if (gameConfig.excludeHard && HARD_LETTERS.includes(l)) return false;
+      return !usedLetters.includes(l);
+    });
+    const list = pool.length ? pool : ALPHABET_ALL;
+    const letter = list[Math.floor(Math.random() * list.length)];
+    usedLetters.push(letter);
+    return letter;
+  }
+
+  function startGame() {
+    const activeCats = DEFAULT_CATEGORIES.filter(c => c.active).map(c => c.name);
+    if (activeCats.length < 1) { alert('Selecciona al menos una categoría.'); return; }
+    if (Object.keys(players).length < 1) { alert('Necesitas al menos 1 jugador conectado.'); return; }
+
+    gameConfig.rounds = parseInt(document.getElementById('cfg-rounds').value, 10) || 5;
+    gameConfig.timeSec = parseInt(document.getElementById('cfg-time').value, 10) || 60;
+    gameConfig.excludeHard = document.getElementById('cfg-exclude-hard').checked;
+    gameConfig.categories = activeCats;
+
+    document.getElementById('tv-config-panel').classList.add('hidden');
+    currentRound = 0;
+    usedLetters = [];
+    Object.values(players).forEach(p => { p.score = 0; p.bastaCount = 0; p.uniqueCount = 0; p.dupCount = 0; });
+    updateTVPlayerList();
+    startNextRound();
+  }
+
+  function startNextRound() {
+    currentRound++;
+    if (currentRound > gameConfig.rounds) {
+      showGameOver();
+      return;
+    }
+    currentLetter = pickRandomLetter();
+    roundLocked = false;
+    graceActive = false;
+    roundSubmissions = {};
+    finishedPlayers.clear();
+
+    document.getElementById('tv-timer-box').classList.remove('grace');
+    document.getElementById('tv-grace-banner').classList.add('hidden');
+    document.getElementById('tv-playing-subtitle').classList.remove('hidden');
+    document.getElementById('tv-round-label').textContent = `RONDA ${currentRound} / ${gameConfig.rounds}`;
+    document.getElementById('tv-big-letter').textContent = currentLetter;
+    setTVStage('playing');
+    renderPlayingStatus();
+
+    logEvent(`▶️ Ronda <b>${currentRound}</b> iniciada. Letra: <b>${currentLetter}</b>`);
+    publish('host/state', {
+      phase: 'playing',
+      round: currentRound,
+      letter: currentLetter,
+      categories: gameConfig.categories,
+      timeSec: gameConfig.timeSec
+    });
+
+    // Timer principal
+    clearInterval(timerInterval);
+    totalTimerDuration = gameConfig.timeSec;
+    timeLeft = gameConfig.timeSec;
+    updateTimerUI();
+    timerInterval = setInterval(() => {
+      timeLeft--;
+      updateTimerUI();
+      if (timeLeft <= 0) {
+        forceEndRound(graceActive ? 'Fin de los 15s extra' : 'Tiempo agotado');
+      }
+    }, 1000);
+  }
+
+  function startGracePeriod(triggerName) {
+    if (graceActive || roundLocked) return;
+    graceActive = true;
+    clearInterval(timerInterval);
+
+    // 15 segundos adicionales para los demás jugadores
+    totalTimerDuration = GRACE_SECONDS;
+    timeLeft = GRACE_SECONDS;
+
+    document.getElementById('tv-timer-box').classList.add('grace');
+    document.getElementById('tv-round-label').textContent = '⏱️ ¡TIEMPO EXTRA!';
+    document.getElementById('tv-playing-subtitle').classList.add('hidden');
+    const banner = document.getElementById('tv-grace-banner');
+    banner.textContent = `🛑 ¡${triggerName} gritó ¡BASTA!! Tienen ${GRACE_SECONDS}s para terminar`;
+    banner.classList.remove('hidden');
+
+    logEvent(`🛑 <b>${triggerName}</b> gritó ¡BASTA! Dando <b>${GRACE_SECONDS}s adicionales</b>.`, 'basta');
+    publish('host/state', {
+      phase: 'grace',
+      trigger: triggerName,
+      seconds: GRACE_SECONDS
+    });
+
+    updateTimerUI();
+    timerInterval = setInterval(() => {
+      timeLeft--;
+      updateTimerUI();
+      if (timeLeft <= 0) {
+        forceEndRound(`Fin de los ${GRACE_SECONDS}s extra`);
+      }
+    }, 1000);
+  }
+
+  function updateTimerUI() {
+    document.getElementById('tv-timer').textContent = timeLeft + 's';
+    const pct = Math.max(0, (timeLeft / totalTimerDuration) * 100);
+    const bar = document.getElementById('tv-progress');
+    bar.style.width = pct + '%';
+    if (graceActive) {
+      bar.style.background = 'var(--danger)';
+    } else {
+      bar.style.background = pct < 25 ? 'var(--danger)' : (pct < 50 ? 'var(--accent)' : 'var(--success)');
+    }
+  }
+
+  function renderPlayingStatus() {
+    const grid = document.getElementById('tv-playing-status');
+    grid.innerHTML = Object.values(players).map(p => {
+      const done = finishedPlayers.has(p.id);
+      return `<div class="status-pill ${done ? 'done' : ''}">${done ? '✅' : '✍️'} ${p.name}</div>`;
+    }).join('');
+  }
+
+  function forceEndRound(triggerName) {
+    if (roundLocked) return;
+    roundLocked = true;
+    graceActive = false;
+    clearInterval(timerInterval);
+    document.getElementById('tv-timer-box').classList.remove('grace');
+    logEvent(`⏹️ Ronda ${currentRound} cerrada (${triggerName}).`, 'basta');
+    publish('host/state', { phase: 'lock', trigger: triggerName });
+
+    // Esperar 1.2s para recibir respuestas finales de todos los celulares
+    setTimeout(() => {
+      evaluateRound();
+    }, 1200);
+  }
+
+  function evaluateRound() {
+    roundReviewData = {};
+    const targetNorm = normalizeText(currentLetter);
+    const pIds = Object.keys(players);
+
+    gameConfig.categories.forEach(cat => {
+      roundReviewData[cat] = {};
+      pIds.forEach(pid => {
+        const raw = (roundSubmissions[pid] && roundSubmissions[pid][cat]) ? roundSubmissions[pid][cat].trim() : '';
+        const norm = normalizeText(raw);
+        const startsOk = norm.length > 0 && norm.startsWith(targetNorm);
+        roundReviewData[cat][pid] = {
+          raw, norm,
+          valid: startsOk,
+          pts: 0,
+          status: startsOk ? 'unique' : 'invalid'
+        };
+      });
+      recalcCategoryPoints(cat);
+    });
+
+    document.getElementById('rev-round-num').textContent = currentRound;
+    document.getElementById('rev-letter').textContent = currentLetter;
+    renderReviewTable();
+    setTVStage('review');
+  }
+
+  function recalcCategoryPoints(cat) {
+    const entries = roundReviewData[cat];
+    const pIds = Object.keys(entries);
+    pIds.forEach(pid => {
+      const item = entries[pid];
+      if (!item.valid) {
+        item.pts = 0;
+        item.status = 'invalid';
+        return;
+      }
+      let isDup = false;
+      for (const otherId of pIds) {
+        if (otherId === pid) continue;
+        const other = entries[otherId];
+        if (other.valid && areSimilar(item.norm, other.norm)) {
+          isDup = true;
+          break;
+        }
+      }
+      item.pts = isDup ? 50 : 100;
+      item.status = isDup ? 'duplicate' : 'unique';
+    });
+  }
+
+  function toggleValidity(cat, pid) {
+    const item = roundReviewData[cat][pid];
+    item.valid = !item.valid;
+    recalcCategoryPoints(cat);
+    logEvent(`${item.valid ? '✅ Validada' : '❌ Anulada'} "${item.raw || '(vacío)'}" de <b>${players[pid].name}</b> (${cat})`);
+    renderReviewTable();
+  }
+
+  function renderReviewTable() {
+    const pList = Object.values(players);
+    let html = `<table class="results-table"><thead><tr><th>Categoría</th>`;
+    pList.forEach(p => { html += `<th>${p.name}</th>`; });
+    html += `</tr></thead><tbody>`;
+
+    gameConfig.categories.forEach(cat => {
+      html += `<tr><td><strong>${cat}</strong></td>`;
+      pList.forEach(p => {
+        const item = roundReviewData[cat][p.id];
+        const cls = item.pts === 100 ? 'ans-pts-100' : (item.pts === 50 ? 'ans-pts-50' : 'ans-pts-0');
+        html += `
+          <td>
+            <div class="ans-cell">
+              <span class="ans-word ${cls}">${item.raw || '—'}</span>
+              <span style="font-size:0.75rem; color:var(--muted);">${item.pts} pts ${item.status === 'duplicate' ? '(rep)' : ''}</span>
+              ${item.raw ? `
+                <div class="ans-actions">
+                  <button class="btn btn-sm ${item.valid ? 'btn-danger' : 'btn-success'}" onclick="toggleValidity('${cat.replace(/'/g,"\\'")}', '${p.id}')">
+                    ${item.valid ? 'Anular' : 'Validar'}
+                  </button>
+                </div>` : ''}
+            </div>
+          </td>`;
+      });
+      html += `</tr>`;
+    });
+
+    html += `</tbody></table>`;
+    document.getElementById('tv-results-container').innerHTML = html;
+  }
+
+  function commitRoundScores() {
+    Object.values(players).forEach(p => {
+      let roundPts = 0;
+      gameConfig.categories.forEach(cat => {
+        const item = roundReviewData[cat][p.id];
+        if (!item) return;
+        roundPts += item.pts;
+        if (item.pts === 100) p.uniqueCount++;
+        if (item.pts === 50) p.dupCount++;
+      });
+      p.score += roundPts;
+    });
+    updateTVPlayerList();
+    logEvent(`📊 Puntos de la ronda <b>${currentRound}</b> sumados.`, 'score');
+    startNextRound();
+  }
+
+  function showGameOver() {
+    publish('host/state', { phase: 'gameover' });
+    document.getElementById('tv-round-label').textContent = 'PARTIDA FINALIZADA';
+    document.getElementById('tv-timer').textContent = '🏁';
+    const sorted = Object.values(players).sort((a, b) => b.score - a.score);
+    const medals = ['🥇', '🥈', '🥉'];
+
+    document.getElementById('tv-podium-list').innerHTML = sorted.map((p, i) => `
+      <div class="podium-row ${i === 0 ? 'first' : ''}">
+        <div style="font-size:1.15rem; font-weight:700;">${medals[i] || '#' + (i + 1)} ${p.name}</div>
+        <div style="font-size:1.3rem; font-weight:900; color:var(--accent);">${p.score} pts</div>
+      </div>
+    `).join('');
+
+    const topBasta = [...sorted].sort((a, b) => b.bastaCount - a.bastaCount)[0];
+    const topUnique = [...sorted].sort((a, b) => b.uniqueCount - a.uniqueCount)[0];
+    const topDup = [...sorted].sort((a, b) => b.dupCount - a.dupCount)[0];
+
+    document.getElementById('tv-awards-grid').innerHTML = `
+      <div class="award-card"><div style="font-size:1.6rem;">⚡</div><strong>El más rápido</strong><div style="color:var(--accent);">${topBasta ? topBasta.name : '-'}</div><small style="color:var(--muted);">${topBasta ? topBasta.bastaCount : 0} ¡Bastas!</small></div>
+      <div class="award-card"><div style="font-size:1.6rem;">🧠</div><strong>Mente original</strong><div style="color:var(--success);">${topUnique ? topUnique.name : '-'}</div><small style="color:var(--muted);">${topUnique ? topUnique.uniqueCount : 0} únicas</small></div>
+      <div class="award-card"><div style="font-size:1.6rem;">🪞</div><strong>Rey de las repetidas</strong><div style="color:#fbbf24;">${topDup ? topDup.name : '-'}</div><small style="color:var(--muted);">${topDup ? topDup.dupCount : 0} repetidas</small></div>
+    `;
+
+    setTVStage('gameover');
+    logEvent(`🏆 ¡Partida terminada! Ganador: <b>${sorted[0]?.name || '-'}</b>`, 'score');
+  }
+
+  function resetGame() {
+    document.getElementById('tv-config-panel').classList.remove('hidden');
+    document.getElementById('tv-round-label').textContent = 'SALA DE ESPERA';
+    document.getElementById('tv-timer').textContent = '--';
+    setTVStage('lobby');
+  }
+
+  // ================= MODO CELULAR (Vía QR) =================
+  function initMobile(prefillRoom) {
+    role = 'mobile';
+    roomCode = prefillRoom;
+    document.getElementById('tv-view').classList.add('hidden');
+    document.getElementById('mobile-view').classList.remove('hidden');
+    document.getElementById('m-room-badge').textContent = roomCode;
+  }
+
+  function joinRoom() {
+    const name = document.getElementById('m-name-input').value.trim();
+    if (!name) {
+      document.getElementById('m-join-status').textContent = 'Por favor ingresa tu nombre.';
+      return;
+    }
+    myPlayerName = name;
+    document.getElementById('m-join-status').textContent = 'Conectando...';
+
+    connectMQTT(() => {
+      mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/host/#`);
+      publish('player/join', { id: myPlayerId, name: myPlayerName });
+      document.getElementById('m-stage-join').classList.add('hidden');
+      document.getElementById('m-stage-wait').classList.remove('hidden');
+      document.getElementById('m-player-badge').textContent = myPlayerName;
+    });
+  }
+
+  function showMobilePlaying(data) {
+    mobileRoundActive = true;
+    mobileCategories = data.categories;
+    clearInterval(mobileGraceInterval);
+
+    document.getElementById('m-stage-wait').classList.add('hidden');
+    document.getElementById('m-stage-play').classList.remove('hidden');
+    document.getElementById('m-round-num').textContent = data.round;
+    document.getElementById('m-letter').textContent = data.letter;
+    document.getElementById('m-grace-alert').classList.add('hidden');
+    document.getElementById('m-basta-hint').textContent = 'Se habilita en unos segundos o al llenar todos los campos.';
+
+    const form = document.getElementById('m-form-container');
+    form.innerHTML = mobileCategories.map((cat, i) => `
+      <div class="m-field">
+        <label>${cat}</label>
+        <input type="text" id="m-cat-${i}" data-cat="${cat}" placeholder="${data.letter}..." oninput="checkBastaReady()" autocomplete="off" />
+      </div>
+    `).join('');
+
+    const btn = document.getElementById('btn-basta');
+    btn.classList.remove('hidden');
+    btn.disabled = true;
+    clearTimeout(bastaUnlockTimer);
+    bastaUnlockTimer = setTimeout(() => {
+      if (mobileRoundActive) btn.disabled = false;
+    }, 12000);
+  }
+
+  function showMobileGrace(trigger, seconds) {
+    if (!mobileRoundActive) return;
+    // Ocultar botón ¡BASTA! porque ya alguien lo presionó
+    document.getElementById('btn-basta').classList.add('hidden');
+    document.getElementById('m-basta-hint').textContent = '¡Termina de escribir rápido antes de que se bloquee!';
+
+    const alertEl = document.getElementById('m-grace-alert');
+    alertEl.classList.remove('hidden');
+    mobileGraceLeft = seconds;
+    alertEl.textContent = `🛑 ¡${trigger} gritó ¡BASTA!! Te quedan ${mobileGraceLeft}s`;
+
+    clearInterval(mobileGraceInterval);
+    mobileGraceInterval = setInterval(() => {
+      mobileGraceLeft--;
+      if (mobileGraceLeft <= 0) {
+        clearInterval(mobileGraceInterval);
+        alertEl.textContent = '⏰ ¡Tiempo terminado!';
+      } else {
+        alertEl.textContent = `🛑 ¡${trigger} gritó ¡BASTA!! Te quedan ${mobileGraceLeft}s`;
+      }
+    }, 1000);
+  }
+
+  function checkBastaReady() {
+    if (!mobileRoundActive) return;
+    const inputs = Array.from(document.querySelectorAll('#m-form-container input'));
+    const allFilled = inputs.every(inp => inp.value.trim().length > 0);
+    if (allFilled) {
+      document.getElementById('btn-basta').disabled = false;
+    }
+  }
+
+  function collectMobileAnswers() {
+    const ans = {};
+    document.querySelectorAll('#m-form-container input').forEach(inp => {
+      ans[inp.dataset.cat] = inp.value.trim();
+      inp.disabled = true;
+    });
+    return ans;
+  }
+
+  function pressBasta() {
+    if (!mobileRoundActive) return;
+    mobileRoundActive = false;
+    clearInterval(mobileGraceInterval);
+    const answers = collectMobileAnswers();
+    document.getElementById('btn-basta').disabled = true;
+    publish('player/basta', { id: myPlayerId, name: myPlayerName, answers });
+    showMobileWait('¡Gritaste ¡BASTA!! 🛑', 'Dando 15 segundos extra a los demás jugadores...');
+  }
+
+  function showMobileWait(title, msg) {
+    document.getElementById('m-stage-play').classList.add('hidden');
+    document.getElementById('m-stage-wait').classList.remove('hidden');
+    document.getElementById('m-wait-title').textContent = title;
+    document.getElementById('m-wait-msg').textContent = msg;
+  }
+
+  // ================= MANEJO DE MENSAJES MQTT =================
+  function handleMQTTMessage(topic, data) {
+    if (role === 'tv') {
+      if (topic.endsWith('/player/join')) {
+        if (!players[data.id]) {
+          players[data.id] = { id: data.id, name: data.name, score: 0, bastaCount: 0, uniqueCount: 0, dupCount: 0 };
+          logEvent(`👋 <b>${data.name}</b> se unió a la sala.`);
+        } else {
+          players[data.id].name = data.name;
+        }
+        updateTVPlayerList();
+      } else if (topic.endsWith('/player/basta')) {
+        if (!roundLocked && !graceActive) {
+          if (players[data.id]) players[data.id].bastaCount++;
+          roundSubmissions[data.id] = data.answers;
+          finishedPlayers.add(data.id);
+          renderPlayingStatus();
+
+          // Si todos los jugadores ya terminaron, cerrar de una vez
+          if (finishedPlayers.size >= Object.keys(players).length) {
+            forceEndRound(data.name);
+          } else {
+            startGracePeriod(data.name);
+          }
+        }
+      } else if (topic.endsWith('/player/submit')) {
+        roundSubmissions[data.id] = data.answers;
+        finishedPlayers.add(data.id);
+        renderPlayingStatus();
+      }
+    } else if (role === 'mobile') {
+      if (topic.endsWith('/host/state')) {
+        if (data.phase === 'playing') {
+          showMobilePlaying(data);
+        } else if (data.phase === 'grace') {
+          showMobileGrace(data.trigger, data.seconds);
+        } else if (data.phase === 'lock') {
+          clearInterval(mobileGraceInterval);
+          if (mobileRoundActive) {
+            mobileRoundActive = false;
+            const answers = collectMobileAnswers();
+            publish('player/submit', { id: myPlayerId, answers });
+          }
+          showMobileWait(`¡Ronda cerrada!`, 'Mira la pantalla del TV para calificar las respuestas.');
+        } else if (data.phase === 'gameover') {
+          clearInterval(mobileGraceInterval);
+          mobileRoundActive = false;
+          showMobileWait('🎉 ¡Partida finalizada!', 'Mira el podio en la pantalla del TV.');
+        }
+      }
+    }
+  }
+</script>
+</body>
+</html>
