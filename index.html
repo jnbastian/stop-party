@@ -375,6 +375,7 @@
   let roundReviewData = {};
   let finishedPlayers = new Set();
   let currentPhase = 'lobby'; // 'lobby' | 'playing' | 'grace' | 'review' | 'gameover'
+  let stateHeartbeat = null;
 
   // Estado Mobile
   let mobileCategories = [];
@@ -692,8 +693,14 @@
     totalTimerDuration = gameConfig.timeSec;
     timeLeft = gameConfig.timeSec;
 
-    // Publicar con retain: true para que cualquier celular que se recargue o despierte reciba el formulario al instante
+    // Publicar de inmediato + heartbeat cada 2s para asegurar entrega a todos los celulares
     publish('host/state', buildCurrentHostState(), true);
+    clearInterval(stateHeartbeat);
+    stateHeartbeat = setInterval(() => {
+      if (currentPhase === 'playing' || currentPhase === 'grace') {
+        publish('host/state', buildCurrentHostState(), false);
+      }
+    }, 2000);
 
     clearInterval(timerInterval);
     updateTimerUI();
@@ -762,6 +769,7 @@
     graceActive = false;
     currentPhase = 'review';
     clearInterval(timerInterval);
+    clearInterval(stateHeartbeat);
     document.getElementById('tv-timer-box').classList.remove('grace');
     logEvent(`⏹️ Ronda ${currentRound} cerrada (${triggerName}).`, 'basta');
     publish('host/state', { phase: 'lock', round: currentRound, trigger: triggerName }, true);
@@ -880,6 +888,7 @@
   }
 
   function showGameOver() {
+    clearInterval(stateHeartbeat);
     currentPhase = 'gameover';
     publish('host/state', { phase: 'gameover' }, true);
     document.getElementById('tv-round-label').textContent = 'PARTIDA FINALIZADA';
@@ -909,6 +918,7 @@
   }
 
   function resetGame() {
+    clearInterval(stateHeartbeat);
     currentPhase = 'lobby';
     publish('host/state', { phase: 'lobby' }, true);
     document.getElementById('tv-config-panel').classList.remove('hidden');
@@ -941,7 +951,9 @@
         if (!mqttClient || !mqttClient.connected) {
           connectMobileAndSync(true);
         } else {
-          mqttClient.publish(`${TOPIC_ROOT}${roomCode}/player/sync`, JSON.stringify({ id: myPlayerId, name: myPlayerName }));
+          mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/host/#`, { qos: 0 }, () => {
+            publish('player/sync', { id: myPlayerId, name: myPlayerName });
+          });
         }
       }
     });
@@ -957,10 +969,11 @@
     }
 
     connectMQTT(() => {
-      mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/host/#`);
-      // Enviar join/sync con el mismo playerId para evitar duplicados
-      publish('player/join', { id: myPlayerId, name: myPlayerName, isReconnect });
-      publish('player/sync', { id: myPlayerId, name: myPlayerName });
+      mqttClient.subscribe(`${TOPIC_ROOT}${roomCode}/host/#`, { qos: 0 }, () => {
+        // Solo pedir estado DESPUÉS de confirmar que la suscripción está activa
+        publish('player/join', { id: myPlayerId, name: myPlayerName, isReconnect });
+        publish('player/sync', { id: myPlayerId, name: myPlayerName });
+      });
     });
   }
 
