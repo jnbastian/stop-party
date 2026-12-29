@@ -180,6 +180,17 @@
       border: none; letter-spacing: 1px; box-shadow: 0 6px 20px rgba(239,68,68,0.4);
     }
     #btn-basta:disabled { background: var(--panel-light); box-shadow: none; opacity: 0.5; }
+    .letter-grid {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px;
+    }
+    .letter-btn {
+      background: var(--bg); color: var(--text); border: 2px solid var(--panel-light);
+      padding: 12px 0; border-radius: 10px; font-size: 1.25rem; font-weight: 800;
+      cursor: pointer; transition: transform 0.1s, border-color 0.2s, background 0.2s;
+    }
+    .letter-btn:active { transform: scale(0.95); }
+    .letter-btn:hover:not(:disabled) { border-color: var(--accent); background: rgba(245, 158, 11, 0.15); }
+    .letter-btn:disabled { opacity: 0.22; cursor: not-allowed; text-decoration: line-through; }
     .m-input-join {
       width: 100%; background: var(--bg); color: white; border: 1px solid var(--panel-light);
       padding: 12px; border-radius: 10px; font-size: 1rem; margin-bottom: 10px;
@@ -211,7 +222,7 @@
         </div>
         <div class="cfg-group">
           <label>Tiempo por ronda (seg)</label>
-          <input type="number" id="cfg-time" min="30" max="180" step="10" value="60" />
+          <input type="number" id="cfg-time" min="30" max="180" step="10" value="80" />
         </div>
         <div class="cfg-group">
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
@@ -235,7 +246,7 @@
     <main class="tv-col" id="tv-center">
       <!-- Estado: Lobby -->
       <div id="tv-stage-lobby">
-        <h1 style="font-size: 2.2rem; color: var(--accent); margin-bottom: 6px;">🎉 Basta Party <span style="font-size:0.9rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v8</span></h1>
+        <h1 style="font-size: 2.2rem; color: var(--accent); margin-bottom: 6px;">🎉 Basta Party <span style="font-size:0.9rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v9</span></h1>
         <p style="color:var(--muted); font-weight:600;">Escanea el código QR con tu celular para unirte:</p>
         <div id="qr-container"></div>
         <div>
@@ -244,6 +255,16 @@
         </div>
         <p id="tv-join-url" style="font-size:0.75rem; color:var(--muted); margin: 6px 0 18px; word-break:break-all;"></p>
         <button class="btn btn-accent" id="btn-start-game" onclick="startGame()">🚀 Iniciar Partida</button>
+      </div>
+
+      <!-- Estado: Eligiendo letra -->
+      <div id="tv-stage-picking" class="hidden" style="width:100%;">
+        <div style="color:var(--muted); font-weight:700; letter-spacing:1px;">RONDA <span id="tv-pick-round">1</span></div>
+        <div style="font-size:4.5rem; margin:12px 0;">🎯</div>
+        <h2 style="font-size:2rem; color:var(--accent); border:none; margin-bottom:8px;">Turno de <span id="tv-picker-name">Jugador</span></h2>
+        <p style="font-size:1.15rem; color:var(--muted);">Está eligiendo la letra para esta ronda en su celular...</p>
+        <p style="font-size:0.85rem; color:var(--muted); margin-top:14px;">Letras ya usadas: <strong id="tv-used-letters" style="color:var(--text);">Ninguna</strong></p>
+        <button class="btn btn-sm" style="margin-top:20px; background:var(--panel-light);" onclick="hostPickRandomLetter()">🎲 Elegir al azar si no responde</button>
       </div>
 
       <!-- Estado: En juego -->
@@ -292,7 +313,7 @@
   <section id="mobile-view" class="hidden">
     <!-- Unirse -->
     <div class="m-card" id="m-stage-join">
-      <h2 style="color:var(--accent); margin-bottom:6px;">🎉 Basta Party <span style="font-size:0.75rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v8</span></h2>
+      <h2 style="color:var(--accent); margin-bottom:6px;">🎉 Basta Party <span style="font-size:0.75rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v9</span></h2>
       <p style="color:var(--muted); font-size:0.9rem; margin-bottom:14px;">Ingresa el código de la sala y tu nombre:</p>
       <label style="font-size:0.85rem; color:var(--muted);">Código de sala</label>
       <input type="text" id="m-room-input" class="m-input-join" placeholder="Ej. 4123" maxlength="8" inputmode="numeric" />
@@ -314,6 +335,14 @@
         <button class="btn btn-sm" style="background:var(--panel-light);" onclick="forceMobileSync()">🔄 Sincronizar</button>
         <button class="btn btn-sm" style="background:var(--panel-light);" onclick="openChangeRoom()">🏠 Cambiar sala</button>
       </div>
+    </div>
+
+    <!-- Elegir letra (cuando es su turno) -->
+    <div class="m-card hidden" id="m-stage-pick" style="text-align:center;">
+      <div style="font-size:0.75rem; color:var(--muted); font-weight:700;">RONDA <span id="m-pick-round">1</span> — ¡ES TU TURNO!</div>
+      <h2 style="color:var(--accent); margin:6px 0;">Elige la letra 🎯</h2>
+      <p style="color:var(--muted); font-size:0.85rem;">Las letras ya usadas están deshabilitadas.</p>
+      <div class="letter-grid" id="m-letter-grid"></div>
     </div>
 
     <!-- Jugando -->
@@ -371,7 +400,7 @@
 
   // Estado Host (TV)
   let players = {};
-  let gameConfig = { rounds: 5, timeSec: 60, excludeHard: true, categories: [] };
+  let gameConfig = { rounds: 5, timeSec: 80, excludeHard: true, categories: [] };
   let currentRound = 0;
   let currentGameId = Date.now();
   let currentLetter = '';
@@ -379,14 +408,18 @@
   let letterBag = [];
   let timerInterval = null;
   let timeLeft = 0;
-  let totalTimerDuration = 60;
+  let totalTimerDuration = 80;
   let graceActive = false;
   let graceTriggerName = '';
   let roundLocked = false;
   let roundSubmissions = {};
   let roundReviewData = {};
   let finishedPlayers = new Set();
-  let currentPhase = 'lobby'; // 'lobby' | 'playing' | 'grace' | 'review' | 'gameover'
+  let currentPhase = 'lobby'; // 'lobby' | 'picking' | 'playing' | 'grace' | 'review' | 'gameover'
+  let pickerOrder = [];
+  let currentPickerIndex = 0;
+  let currentPickerId = '';
+  let currentPickerName = '';
   let stateHeartbeat = null;
 
   // Estado Mobile
@@ -635,7 +668,7 @@
   }
 
   function setTVStage(stage) {
-    ['lobby', 'playing', 'review', 'gameover'].forEach(s => {
+    ['lobby', 'picking', 'playing', 'review', 'gameover'].forEach(s => {
       document.getElementById(`tv-stage-${s}`).classList.toggle('hidden', s !== stage);
     });
   }
@@ -683,6 +716,17 @@
   }
 
   function buildCurrentHostState() {
+    if (currentPhase === 'picking') {
+      return {
+        phase: 'picking',
+        gameId: currentGameId,
+        round: currentRound,
+        pickerId: currentPickerId,
+        pickerName: currentPickerName,
+        usedLetters: usedLetters,
+        excludeHard: gameConfig.excludeHard
+      };
+    }
     if (currentPhase === 'playing') {
       return {
         phase: 'playing',
@@ -720,7 +764,7 @@
     if (Object.keys(players).length < 1) { alert('Necesitas al menos 1 jugador conectado.'); return; }
 
     gameConfig.rounds = parseInt(document.getElementById('cfg-rounds').value, 10) || 5;
-    gameConfig.timeSec = parseInt(document.getElementById('cfg-time').value, 10) || 60;
+    gameConfig.timeSec = parseInt(document.getElementById('cfg-time').value, 10) || 80;
     gameConfig.excludeHard = document.getElementById('cfg-exclude-hard').checked;
     gameConfig.categories = activeCats;
 
@@ -728,6 +772,8 @@
     currentRound = 0;
     usedLetters = [];
     currentGameId = Date.now();
+    pickerOrder = Object.keys(players);
+    currentPickerIndex = 0;
     Object.values(players).forEach(p => { p.score = 0; p.bastaCount = 0; p.uniqueCount = 0; p.dupCount = 0; });
     updateTVPlayerList();
     startNextRound();
@@ -739,7 +785,55 @@
       showGameOver();
       return;
     }
-    currentLetter = pickRandomLetter();
+    // Asegurar que pickerOrder tenga los jugadores activos
+    const activeIds = Object.keys(players);
+    pickerOrder = pickerOrder.filter(id => players[id]);
+    activeIds.forEach(id => { if (!pickerOrder.includes(id)) pickerOrder.push(id); });
+    if (pickerOrder.length === 0) return;
+
+    currentPickerId = pickerOrder[currentPickerIndex % pickerOrder.length];
+    currentPickerName = players[currentPickerId] ? players[currentPickerId].name : 'Jugador';
+    currentPickerIndex++;
+
+    currentPhase = 'picking';
+    roundLocked = false;
+    graceActive = false;
+    graceTriggerName = '';
+    roundSubmissions = {};
+    finishedPlayers.clear();
+
+    clearInterval(timerInterval);
+    document.getElementById('tv-timer-box').classList.remove('grace');
+    document.getElementById('tv-round-label').textContent = `RONDA ${currentRound} / ${gameConfig.rounds}`;
+    document.getElementById('tv-timer').textContent = '🎯';
+    document.getElementById('tv-progress').style.width = '100%';
+    document.getElementById('tv-progress').style.background = 'var(--accent)';
+
+    document.getElementById('tv-pick-round').textContent = currentRound;
+    document.getElementById('tv-picker-name').textContent = currentPickerName;
+    document.getElementById('tv-used-letters').textContent = usedLetters.length ? usedLetters.join(', ') : 'Ninguna';
+    setTVStage('picking');
+
+    logEvent(`🎯 Ronda <b>${currentRound}</b>: turno de <b>${currentPickerName}</b> para elegir la letra.`);
+
+    publish('host/state', buildCurrentHostState(), true);
+    clearInterval(stateHeartbeat);
+    stateHeartbeat = setInterval(() => {
+      if (currentPhase === 'picking' || currentPhase === 'playing' || currentPhase === 'grace') {
+        publish('host/state', buildCurrentHostState(), false);
+      }
+    }, 2000);
+  }
+
+  function hostPickRandomLetter() {
+    if (currentPhase !== 'picking') return;
+    const letter = pickRandomLetter();
+    beginRoundWithLetter(letter, 'Host (TV)');
+  }
+
+  function beginRoundWithLetter(letter, chosenBy) {
+    currentLetter = letter;
+    if (!usedLetters.includes(letter)) usedLetters.push(letter);
     currentPhase = 'playing';
     roundLocked = false;
     graceActive = false;
@@ -755,7 +849,7 @@
     setTVStage('playing');
     renderPlayingStatus();
 
-    logEvent(`▶️ Ronda <b>${currentRound}</b> iniciada. Letra: <b>${currentLetter}</b>`);
+    logEvent(`▶️ Ronda <b>${currentRound}</b> iniciada. Letra: <b>${currentLetter}</b> (elegida por ${chosenBy})`);
     totalTimerDuration = gameConfig.timeSec;
     timeLeft = gameConfig.timeSec;
 
@@ -763,7 +857,7 @@
     publish('host/state', buildCurrentHostState(), true);
     clearInterval(stateHeartbeat);
     stateHeartbeat = setInterval(() => {
-      if (currentPhase === 'playing' || currentPhase === 'grace') {
+      if (currentPhase === 'picking' || currentPhase === 'playing' || currentPhase === 'grace') {
         publish('host/state', buildCurrentHostState(), false);
       }
     }, 2000);
@@ -1095,6 +1189,7 @@
     clearInterval(mobileWaitPoll);
     clearInterval(mobileGraceInterval);
     mobileRoundActive = false;
+    document.getElementById('m-stage-pick').classList.add('hidden');
     document.getElementById('m-stage-wait').classList.add('hidden');
     document.getElementById('m-stage-play').classList.add('hidden');
     document.getElementById('m-stage-join').classList.remove('hidden');
@@ -1139,6 +1234,7 @@
     mobileCategories = data.categories || [];
     clearInterval(mobileGraceInterval);
 
+    document.getElementById('m-stage-pick').classList.add('hidden');
     document.getElementById('m-stage-wait').classList.add('hidden');
     document.getElementById('m-stage-play').classList.remove('hidden');
     document.getElementById('m-round-num').textContent = data.round;
@@ -1292,7 +1388,48 @@
     }
   }
 
+  function showMobilePick(data) {
+    if (data.gameId && data.gameId !== mobileGameId) {
+      mobileGameId = data.gameId;
+      mobileSubmittedRound = 0;
+      mobileCurrentRound = 0;
+      clearMobileDrafts(roomCode);
+    }
+    mobileRoundActive = false;
+    clearInterval(mobileWaitPoll);
+    clearInterval(mobileGraceInterval);
+
+    const isMe = (data.pickerId === myPlayerId);
+    if (!isMe) {
+      showMobileWait(`Turno de ${data.pickerName} 🎯`, `Está eligiendo la letra para la ronda ${data.round}...`);
+      return;
+    }
+
+    document.getElementById('m-stage-join').classList.add('hidden');
+    document.getElementById('m-stage-pick').classList.add('hidden');
+    document.getElementById('m-stage-wait').classList.add('hidden');
+    document.getElementById('m-stage-play').classList.add('hidden');
+    document.getElementById('m-stage-pick').classList.remove('hidden');
+    document.getElementById('m-pick-round').textContent = data.round;
+
+    const used = data.usedLetters || [];
+    const excludeHard = Boolean(data.excludeHard);
+    const grid = document.getElementById('m-letter-grid');
+    const available = ALPHABET_ALL.filter(l => !(excludeHard && HARD_LETTERS.includes(l)));
+    grid.innerHTML = available.map(l => {
+      const disabled = used.includes(l);
+      return `<button class="letter-btn" ${disabled ? 'disabled' : ''} onclick="chooseLetter('${l}', ${data.round})">${l}</button>`;
+    }).join('');
+  }
+
+  function chooseLetter(letter, round) {
+    document.getElementById('m-stage-pick').classList.add('hidden');
+    publish('player/pick_letter', { id: myPlayerId, name: myPlayerName, round, letter });
+    showMobileWait(`Elegiste la letra "${letter}"`, 'Iniciando ronda...');
+  }
+
   function showMobileWait(title, msg) {
+    document.getElementById('m-stage-pick').classList.add('hidden');
     document.getElementById('m-stage-play').classList.add('hidden');
     document.getElementById('m-stage-wait').classList.remove('hidden');
     document.getElementById('m-wait-title').textContent = title;
@@ -1324,14 +1461,14 @@
           }
         }
         updateTVPlayerList();
-        if (currentPhase === 'playing' || currentPhase === 'grace') {
+        if (currentPhase === 'picking' || currentPhase === 'playing' || currentPhase === 'grace') {
           renderPlayingStatus();
           // Enviar estado actual al jugador que acaba de unirse o reconectarse
           publish('host/state', buildCurrentHostState(), true);
         }
       } else if (topic.endsWith('/player/sync')) {
         // Responder inmediatamente con el estado actual cuando un celular despierta o recarga
-        if (currentPhase === 'playing' || currentPhase === 'grace') {
+        if (currentPhase === 'picking' || currentPhase === 'playing' || currentPhase === 'grace') {
           publish('host/state', buildCurrentHostState(), true);
         }
       } else if (topic.endsWith('/player/basta')) {
@@ -1355,6 +1492,11 @@
         if ((!data.round || data.round === currentRound) && !finishedPlayers.has(data.id)) {
           roundSubmissions[data.id] = data.answers;
         }
+      } else if (topic.endsWith('/player/pick_letter')) {
+        if (currentPhase === 'picking' && data.round === currentRound && data.letter) {
+          const chosen = String(data.letter).toUpperCase().trim();
+          beginRoundWithLetter(chosen, data.name || currentPickerName);
+        }
       } else if (topic.endsWith('/player/submit')) {
         if (!data.round || data.round === currentRound) {
           roundSubmissions[data.id] = data.answers;
@@ -1376,6 +1518,8 @@
           mobileCurrentRound = 0;
           clearMobileDrafts(roomCode);
           showMobileWait('¡Estás dentro!', 'Esperando a que el TV inicie la ronda...');
+        } else if (data.phase === 'picking') {
+          showMobilePick(data);
         } else if (data.phase === 'playing') {
           showMobilePlaying(data, false);
         } else if (data.phase === 'grace') {
