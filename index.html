@@ -235,10 +235,13 @@
     <main class="tv-col" id="tv-center">
       <!-- Estado: Lobby -->
       <div id="tv-stage-lobby">
-        <h1 style="font-size: 2.2rem; color: var(--accent); margin-bottom: 6px;">🎉 Basta Party <span style="font-size:0.9rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v6</span></h1>
+        <h1 style="font-size: 2.2rem; color: var(--accent); margin-bottom: 6px;">🎉 Basta Party <span style="font-size:0.9rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v8</span></h1>
         <p style="color:var(--muted); font-weight:600;">Escanea el código QR con tu celular para unirte:</p>
         <div id="qr-container"></div>
-        <div>Sala: <span class="room-code" id="tv-room-code">----</span></div>
+        <div>
+          Sala: <span class="room-code" id="tv-room-code">----</span>
+          <button class="btn btn-sm" style="margin-left:8px; background:var(--panel-light); vertical-align:middle;" onclick="regenerateTVRoom()">🔄 Nueva sala</button>
+        </div>
         <p id="tv-join-url" style="font-size:0.75rem; color:var(--muted); margin: 6px 0 18px; word-break:break-all;"></p>
         <button class="btn btn-accent" id="btn-start-game" onclick="startGame()">🚀 Iniciar Partida</button>
       </div>
@@ -289,8 +292,10 @@
   <section id="mobile-view" class="hidden">
     <!-- Unirse -->
     <div class="m-card" id="m-stage-join">
-      <h2 style="color:var(--accent); margin-bottom:6px;">🎉 Basta Party <span style="font-size:0.75rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v6</span></h2>
-      <p style="color:var(--muted); font-size:0.9rem; margin-bottom:14px;">Sala <strong id="m-room-badge" style="color:var(--accent);">----</strong></p>
+      <h2 style="color:var(--accent); margin-bottom:6px;">🎉 Basta Party <span style="font-size:0.75rem; background:var(--panel-light); color:var(--muted); padding:2px 8px; border-radius:999px; vertical-align:middle;">v8</span></h2>
+      <p style="color:var(--muted); font-size:0.9rem; margin-bottom:14px;">Ingresa el código de la sala y tu nombre:</p>
+      <label style="font-size:0.85rem; color:var(--muted);">Código de sala</label>
+      <input type="text" id="m-room-input" class="m-input-join" placeholder="Ej. 4123" maxlength="8" inputmode="numeric" />
       <label style="font-size:0.85rem; color:var(--muted);">Tu nombre</label>
       <input type="text" id="m-name-input" class="m-input-join" placeholder="Ej. Sebastian" maxlength="16" autocomplete="given-name" />
       <button class="btn btn-accent" style="width:100%;" onclick="joinRoom()">Entrar a la sala</button>
@@ -305,7 +310,10 @@
       <p style="font-size:0.75rem; color:var(--muted); margin-top:14px;">
         <span class="m-conn-dot" id="m-wait-dot"></span><span id="m-wait-conn">Conectado</span>
       </p>
-      <button class="btn btn-sm" style="margin-top:12px; background:var(--panel-light);" onclick="forceMobileSync()">🔄 Buscar partida / Sincronizar</button>
+      <div style="display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap;">
+        <button class="btn btn-sm" style="background:var(--panel-light);" onclick="forceMobileSync()">🔄 Sincronizar</button>
+        <button class="btn btn-sm" style="background:var(--panel-light);" onclick="openChangeRoom()">🏠 Cambiar sala</button>
+      </div>
     </div>
 
     <!-- Jugando -->
@@ -365,8 +373,10 @@
   let players = {};
   let gameConfig = { rounds: 5, timeSec: 60, excludeHard: true, categories: [] };
   let currentRound = 0;
+  let currentGameId = Date.now();
   let currentLetter = '';
   let usedLetters = [];
+  let letterBag = [];
   let timerInterval = null;
   let timeLeft = 0;
   let totalTimerDuration = 60;
@@ -381,6 +391,7 @@
 
   // Estado Mobile
   let mobileCategories = [];
+  let mobileGameId = 0;
   let mobileCurrentRound = 0;
   let mobileCurrentLetter = '';
   let mobileRoundActive = false;
@@ -434,6 +445,18 @@
     } catch (e) {
       return null;
     }
+  }
+
+  function clearMobileDrafts(room) {
+    try {
+      const prefix = `basta_party_draft_${room}_`;
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefix)) keysToRemove.push(k);
+      }
+      keysToRemove.forEach(k => localStorage.removeItem(k));
+    } catch (e) {}
   }
 
   // ================= UTILIDADES =================
@@ -561,7 +584,17 @@
   // ================= MODO TV (HOST) =================
   function initTV() {
     role = 'tv';
-    roomCode = Math.floor(1000 + Math.random() * 9000).toString();
+    try {
+      const savedTvRoom = localStorage.getItem('basta_party_tv_room');
+      if (savedTvRoom && savedTvRoom.trim().length > 0) {
+        roomCode = savedTvRoom.trim();
+      } else {
+        roomCode = Math.floor(1000 + Math.random() * 9000).toString();
+        localStorage.setItem('basta_party_tv_room', roomCode);
+      }
+    } catch (e) {
+      roomCode = Math.floor(1000 + Math.random() * 9000).toString();
+    }
     document.getElementById('tv-view').classList.remove('hidden');
     document.getElementById('mobile-view').classList.add('hidden');
     document.getElementById('tv-room-code').textContent = roomCode;
@@ -595,6 +628,12 @@
     });
   }
 
+  function regenerateTVRoom() {
+    const newCode = Math.floor(1000 + Math.random() * 9000).toString();
+    try { localStorage.setItem('basta_party_tv_room', newCode); } catch (e) {}
+    window.location.reload();
+  }
+
   function setTVStage(stage) {
     ['lobby', 'playing', 'review', 'gameover'].forEach(s => {
       document.getElementById(`tv-stage-${s}`).classList.toggle('hidden', s !== stage);
@@ -617,13 +656,28 @@
     `).join('');
   }
 
+  function refillLetterBag() {
+    const allowed = ALPHABET_ALL.filter(l => !(gameConfig.excludeHard && HARD_LETTERS.includes(l)));
+    // Barajado Fisher-Yates para máxima aleatoriedad sin repeticiones
+    for (let i = allowed.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [allowed[i], allowed[j]] = [allowed[j], allowed[i]];
+    }
+    // Evitar que la primera letra de la nueva bolsa sea igual a la última que salió
+    if (allowed.length > 1 && allowed[0] === currentLetter) {
+      const swapIdx = 1 + Math.floor(Math.random() * (allowed.length - 1));
+      [allowed[0], allowed[swapIdx]] = [allowed[swapIdx], allowed[0]];
+    }
+    letterBag = allowed;
+  }
+
   function pickRandomLetter() {
-    const pool = ALPHABET_ALL.filter(l => {
-      if (gameConfig.excludeHard && HARD_LETTERS.includes(l)) return false;
-      return !usedLetters.includes(l);
-    });
-    const list = pool.length ? pool : ALPHABET_ALL;
-    const letter = list[Math.floor(Math.random() * list.length)];
+    // Filtrar si el usuario cambió la opción de excluir letras difíciles
+    letterBag = letterBag.filter(l => !(gameConfig.excludeHard && HARD_LETTERS.includes(l)));
+    if (letterBag.length === 0) {
+      refillLetterBag();
+    }
+    const letter = letterBag.shift();
     usedLetters.push(letter);
     return letter;
   }
@@ -632,6 +686,7 @@
     if (currentPhase === 'playing') {
       return {
         phase: 'playing',
+        gameId: currentGameId,
         round: currentRound,
         letter: currentLetter,
         categories: gameConfig.categories,
@@ -642,6 +697,7 @@
     if (currentPhase === 'grace') {
       return {
         phase: 'grace',
+        gameId: currentGameId,
         round: currentRound,
         letter: currentLetter,
         categories: gameConfig.categories,
@@ -671,6 +727,7 @@
     document.getElementById('tv-config-panel').classList.add('hidden');
     currentRound = 0;
     usedLetters = [];
+    currentGameId = Date.now();
     Object.values(players).forEach(p => { p.score = 0; p.bastaCount = 0; p.uniqueCount = 0; p.dupCount = 0; });
     updateTVPlayerList();
     startNextRound();
@@ -949,7 +1006,13 @@
     roomCode = prefillRoom;
     document.getElementById('tv-view').classList.add('hidden');
     document.getElementById('mobile-view').classList.remove('hidden');
-    document.getElementById('m-room-badge').textContent = roomCode;
+    const rInp = document.getElementById('m-room-input');
+    if (rInp) rInp.value = roomCode;
+    const nInp = document.getElementById('m-name-input');
+    try {
+      const lastName = localStorage.getItem('basta_party_last_name');
+      if (lastName && nInp && !nInp.value) nInp.value = lastName;
+    } catch (e) {}
 
     // Verificar si ya tenía sesión guardada en este celular para esta sala
     const saved = loadMobileSession(roomCode);
@@ -999,18 +1062,61 @@
   }
 
   function joinRoom() {
+    const roomVal = (document.getElementById('m-room-input')?.value || '').trim();
     const name = document.getElementById('m-name-input').value.trim();
+    if (!roomVal) {
+      document.getElementById('m-join-status').textContent = 'Por favor ingresa el código de la sala.';
+      return;
+    }
     if (!name) {
       document.getElementById('m-join-status').textContent = 'Por favor ingresa tu nombre.';
       return;
     }
+    if (roomVal !== roomCode) {
+      if (mqttClient && mqttClient.connected) {
+        try { mqttClient.unsubscribe(`${TOPIC_ROOT}${roomCode}/host/#`); } catch (e) {}
+      }
+      roomCode = roomVal;
+      mobileGameId = 0;
+      mobileCurrentRound = 0;
+      mobileSubmittedRound = 0;
+      mobileRoundActive = false;
+      const newUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomCode)}`;
+      try { window.history.replaceState({}, '', newUrl); } catch (e) {}
+    }
     myPlayerName = name;
+    try { localStorage.setItem('basta_party_last_name', myPlayerName); } catch (e) {}
     saveMobileSession(roomCode, myPlayerId, myPlayerName);
     document.getElementById('m-join-status').textContent = 'Conectando...';
     connectMobileAndSync(false);
   }
 
+  function openChangeRoom() {
+    clearInterval(mobileWaitPoll);
+    clearInterval(mobileGraceInterval);
+    mobileRoundActive = false;
+    document.getElementById('m-stage-wait').classList.add('hidden');
+    document.getElementById('m-stage-play').classList.add('hidden');
+    document.getElementById('m-stage-join').classList.remove('hidden');
+    document.getElementById('m-join-status').textContent = '';
+    const rInp = document.getElementById('m-room-input');
+    if (rInp) {
+      rInp.value = roomCode;
+      rInp.focus();
+      rInp.select();
+    }
+    const nInp = document.getElementById('m-name-input');
+    if (nInp && myPlayerName) nInp.value = myPlayerName;
+  }
+
   function showMobilePlaying(data, isGrace = false) {
+    // Si inició una nueva partida en la misma sala, limpiar borradores anteriores
+    if (data.gameId && data.gameId !== mobileGameId) {
+      mobileGameId = data.gameId;
+      mobileSubmittedRound = 0;
+      mobileCurrentRound = 0;
+      clearMobileDrafts(roomCode);
+    }
     // Si el jugador ya envió ¡BASTA! en esta misma ronda, no volver a abrir el formulario
     if (mobileSubmittedRound === data.round && !isGrace) {
       showMobileWait('¡Gritaste ¡BASTA!! 🛑', `Dando ${GRACE_SECONDS} segundos extra a los demás jugadores...`);
@@ -1266,6 +1372,9 @@
       if (topic.endsWith('/host/state')) {
         if (data.phase === 'lobby') {
           mobileRoundActive = false;
+          mobileSubmittedRound = 0;
+          mobileCurrentRound = 0;
+          clearMobileDrafts(roomCode);
           showMobileWait('¡Estás dentro!', 'Esperando a que el TV inicie la ronda...');
         } else if (data.phase === 'playing') {
           showMobilePlaying(data, false);
@@ -1289,6 +1398,9 @@
         } else if (data.phase === 'gameover') {
           clearInterval(mobileGraceInterval);
           mobileRoundActive = false;
+          mobileSubmittedRound = 0;
+          mobileCurrentRound = 0;
+          clearMobileDrafts(roomCode);
           showMobileWait('🎉 ¡Partida finalizada!', 'Mira el podio en la pantalla del TV.');
         }
       }
